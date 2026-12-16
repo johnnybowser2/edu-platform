@@ -994,7 +994,7 @@ function isParentRole() {
 
 function parentBlockedPath(parts) {
   const head = parts[0] || "";
-  return head === "scan" || head === "teach" || head === "admin";
+  return head === "scan" || head === "teach" || head === "admin" || head === "glance";
 }
 
 function sendParentHome() {
@@ -2488,6 +2488,403 @@ function persistSendHomeItems() {
   localStorage.setItem(SEND_HOME_KEY, JSON.stringify(state.sendHomeItems || []));
 }
 
+const GLANCE_KEY = "harborWeeklyGlances";
+const GLANCE_PLACEHOLDER_RE =
+  /titre avec|message à copier-coller|lorem ipsum|copy[\s-]?paste here|title with words|placeholder/i;
+
+function addDaysIso(iso, days) {
+  const dt = parseIso(iso);
+  dt.setDate(dt.getDate() + days);
+  return isoDay(dt.getFullYear(), dt.getMonth(), dt.getDate());
+}
+
+function fridayFromMonday(weekStart) {
+  return addDaysIso(weekStart, 4);
+}
+
+function glanceWeekdayIsos(weekStart) {
+  return [0, 1, 2, 3, 4].map((i) => addDaysIso(weekStart, i));
+}
+
+function formatGlanceRange(weekStart, weekEnd) {
+  const a = lunchDateMeta(weekStart);
+  const b = lunchDateMeta(weekEnd || fridayFromMonday(weekStart));
+  const frMonths = [
+    "jan",
+    "fév",
+    "mars",
+    "avr",
+    "mai",
+    "juin",
+    "juil",
+    "août",
+    "sept",
+    "oct",
+    "nov",
+    "déc",
+  ];
+  if (readLang() === "fr") {
+    return `${a.day}–${b.day} ${frMonths[b.dt.getMonth()]} ${b.year}`;
+  }
+  return `${a.month.slice(0, 3)} ${a.day}–${b.day}, ${b.year}`;
+}
+
+function emptyThemeDays(weekStart) {
+  return glanceWeekdayIsos(weekStart).map((date) => ({
+    date,
+    label: "",
+    optionalNote: "",
+  }));
+}
+
+function emptyCafeteriaDays(weekStart) {
+  return glanceWeekdayIsos(weekStart).map((date) => ({
+    date,
+    main: "",
+    sides: "",
+    special: "",
+    orderEnabled: true,
+  }));
+}
+
+function emptyGlance(weekStart) {
+  const start = mondayIso(weekStart);
+  return {
+    weekStart: start,
+    weekEnd: fridayFromMonday(start),
+    status: "draft",
+    themeDays: emptyThemeDays(start),
+    cafeteriaDays: emptyCafeteriaDays(start),
+    cafeteriaBound: false,
+    noHotLunchWeek: false,
+    events: [],
+    notes: [],
+    emailOverrides: { subject: "", intro: "" },
+    publishedAt: null,
+    publishOverrideReason: "",
+  };
+}
+
+function seedGlanceDec7() {
+  const weekStart = "2026-12-07";
+  const pkg = emptyGlance(weekStart);
+  pkg.status = "published";
+  pkg.publishedAt = "2026-12-05T15:00:00";
+  pkg.themeDays = [
+    { date: "2026-12-07", label: "Journée « VERT et ROUGE »", optionalNote: "Jour 1" },
+    { date: "2026-12-08", label: "Journée esprit de Noël", optionalNote: "Jour 2" },
+    { date: "2026-12-09", label: "Journée « Personnage de Noël »", optionalNote: "Lutin, Père Noël…" },
+    { date: "2026-12-10", label: "Journée « Pyjamas de Noël »", optionalNote: "Jour 4" },
+    { date: "2026-12-11", label: "Journée « Bas de Noël »", optionalNote: "Jour 5" },
+  ];
+  pkg.cafeteriaDays = [
+    { date: "2026-12-07", main: "Burger au poulet avec petites patates et légumes", sides: "", special: "", orderEnabled: true },
+    { date: "2026-12-08", main: "Dîner de Noël", sides: "", special: "Dîner de Noël", orderEnabled: true },
+    { date: "2026-12-09", main: "Pizza BBQ au poulet avec salade césar", sides: "Salade césar", special: "", orderEnabled: true },
+    { date: "2026-12-10", main: "Croquettes avec petites patates et légumes", sides: "", special: "", orderEnabled: true },
+    { date: "2026-12-11", main: "Macaroni et fromage avec poulet et légumes", sides: "", special: "", orderEnabled: true },
+  ];
+  pkg.cafeteriaBound = true;
+  pkg.events = [
+    {
+      id: "ge-noel-comm",
+      title: "Noël communautaire 2026",
+      whenStart: "2026-12-08T11:00",
+      whenEnd: "2026-12-08T12:30",
+      place: "Abbey-Landry · gymnase",
+      audience: "K–8 · familles",
+      entry: "Porte principale · annonce à l’intercom",
+      pickupRules: "Récupérer l’enfant dans sa classe. Places libres après le repas.",
+      earlyDismissalNotice: "Familles multi-enfants : aviser les enseignants.",
+      livestreamUrl: "",
+      cost: "Gratuit",
+      donations: "Photos Père/Mère Noël — dons bienvenus",
+      rsvpNeeded: false,
+      pinToGlance: true,
+      body: "Marché de Noël, photo avec Père/Mère Noël (11h30–12h30), dîner à la dinde (K–4 : 11h–11h45 · 5–8 : 11h45–12h30).",
+      eventId: "e-glance-noel-comm",
+    },
+    {
+      id: "ge-spectacle",
+      title: "Spectacle de Noël 2026",
+      whenStart: "2026-12-08T13:20",
+      whenEnd: "2026-12-08T14:20",
+      place: "Gymnase",
+      audience: "K–8 · familles",
+      entry: "Gymnase · direction M. Pierre-Paul Ledoux",
+      pickupRules: "Sortie anticipée après le spectacle : aviser l’enseignant.",
+      earlyDismissalNotice: "Aviser l’enseignant pour un départ hâtif.",
+      livestreamUrl: "https://youtube.com/@abbeylandry",
+      cost: "Gratuit",
+      donations: "Dons pour les instruments",
+      rsvpNeeded: false,
+      pinToGlance: true,
+      body: "Maximum 1 h. Diffusion YouTube en direct + rediffusion sur la chaîne de l’école.",
+      eventId: "e-glance-spectacle",
+    },
+  ];
+  pkg.notes = [
+    {
+      id: "gn-collecte",
+      title: "Collecte de nourriture",
+      body: "Concours de classes (30 nov–14 déc) avec le Village de Memramcook. Non-périssable = 1 point. Niveau gagnant : chocolat chaud la semaine du 14–18 déc.",
+      pinToGlance: true,
+    },
+  ];
+  pkg.emailOverrides = {
+    subject: "Coup d’œil — Abbey-Landry · 7–11 déc",
+    intro: "Semaine de Noël à Abbey-Landry : thèmes, menus et deux grands moments mardi.",
+  };
+  return pkg;
+}
+
+function seedGlanceDec14() {
+  const weekStart = "2026-12-14";
+  const pkg = emptyGlance(weekStart);
+  pkg.status = "draft";
+  pkg.themeDays = [
+    { date: "2026-12-14", label: "Décore-toi comme un sapin de Noël", optionalNote: "Jour 6" },
+    { date: "2026-12-15", label: "Chapeau de Noël", optionalNote: "Jour 7" },
+    { date: "2026-12-16", label: "Chandail de Noël laid", optionalNote: "Jour 8" },
+    { date: "2026-12-17", label: "La Fureur de Noël", optionalNote: "Jour 9" },
+    { date: "2026-12-18", label: "Canne de Noël pour tous", optionalNote: "Jour 10 · conseil des élèves" },
+  ];
+  pkg.cafeteriaDays = [
+    { date: "2026-12-14", main: "Hamburger avec petites patates et légumes", sides: "", special: "", orderEnabled: true },
+    { date: "2026-12-15", main: "Pizza au fromage et salade", sides: "Salade", special: "", orderEnabled: true },
+    { date: "2026-12-16", main: "Lasagne et salade césar", sides: "Salade césar", special: "", orderEnabled: true },
+    { date: "2026-12-17", main: "Boulettes de viande avec riz et légumes", sides: "", special: "", orderEnabled: true },
+    { date: "2026-12-18", main: "Sandwich grillé au fromage et soupe tomate", sides: "Soupe tomate", special: "", orderEnabled: true },
+  ];
+  pkg.cafeteriaBound = true;
+  pkg.notes = [
+    {
+      id: "gn-placeholder-1",
+      title: "Titre avec mots dernier mot du titre",
+      body: "Message à copier-coller ici",
+      pinToGlance: true,
+    },
+    {
+      id: "gn-marie",
+      title: "21 déc · Salle Marie-Léonie",
+      body: "Bricolage 14h–15h, film Klaus 15h30 + chocolat chaud. Gratuit. 580 rue Centrale, Memramcook (derrière l’Église Saint-Thomas).",
+      pinToGlance: true,
+    },
+  ];
+  pkg.emailOverrides = {
+    subject: "Coup d’œil — Abbey-Landry · 14–18 déc",
+    intro: "",
+  };
+  return pkg;
+}
+
+function defaultGlances() {
+  return [seedGlanceDec7(), seedGlanceDec14()];
+}
+
+function loadGlances() {
+  try {
+    const raw = localStorage.getItem(GLANCE_KEY);
+    if (!raw) return defaultGlances();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length ? parsed : defaultGlances();
+  } catch {
+    return defaultGlances();
+  }
+}
+
+function persistGlances() {
+  localStorage.setItem(GLANCE_KEY, JSON.stringify(state.weeklyGlances || []));
+}
+
+function glanceByWeek(weekStart) {
+  const start = mondayIso(weekStart);
+  return state.weeklyGlances.find((g) => g.weekStart === start) || null;
+}
+
+function ensureGlance(weekStart) {
+  const start = mondayIso(weekStart);
+  let pkg = glanceByWeek(start);
+  if (!pkg) {
+    pkg = emptyGlance(start);
+    state.weeklyGlances.push(pkg);
+    persistGlances();
+  }
+  return pkg;
+}
+
+function latestPublishedGlance() {
+  const published = state.weeklyGlances
+    .filter((g) => g.status === "published")
+    .sort((a, b) => String(b.publishedAt || b.weekStart).localeCompare(String(a.publishedAt || a.weekStart)));
+  return published[0] || null;
+}
+
+function glanceEventWhenLabel(ev, forceFr = false) {
+  if (!ev?.whenStart) return "";
+  const start = new Date(ev.whenStart);
+  if (Number.isNaN(start.getTime())) return ev.whenStart;
+  const dows = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const frDows = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
+  const frMonths = ["jan", "fév", "mars", "avr", "mai", "juin", "juil", "août", "sept", "oct", "nov", "déc"];
+  const useFr = forceFr || readLang() === "fr";
+  const dow = useFr ? frDows[start.getDay()] : dows[start.getDay()];
+  const mon = useFr ? frMonths[start.getMonth()] : months[start.getMonth()];
+  const hm = `${String(start.getHours()).padStart(2, "0")}h${String(start.getMinutes()).padStart(2, "0")}`;
+  let end = "";
+  if (ev.whenEnd) {
+    const e = new Date(ev.whenEnd);
+    if (!Number.isNaN(e.getTime())) {
+      end = `–${String(e.getHours()).padStart(2, "0")}h${String(e.getMinutes()).padStart(2, "0")}`;
+    }
+  }
+  return `${dow} ${start.getDate()} ${mon} · ${hm}${end}`;
+}
+
+function glanceHarborWhen(ev) {
+  if (!ev?.whenStart) return "";
+  const start = new Date(ev.whenStart);
+  if (Number.isNaN(start.getTime())) return ev.whenStart;
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dows = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const hm = start.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  let end = "";
+  if (ev.whenEnd) {
+    const e = new Date(ev.whenEnd);
+    if (!Number.isNaN(e.getTime())) {
+      end = `–${e.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+    }
+  }
+  return `${dows[start.getDay()]} ${months[start.getMonth()]} ${start.getDate()} · ${hm}${end}`;
+}
+
+function glancePublishIssues(pkg) {
+  const issues = [];
+  if (!pkg) return [{ id: "missing", level: "block", text: "No weekly package selected." }];
+  (pkg.themeDays || []).forEach((day, i) => {
+    const label = (day.label || "").trim();
+    if (!label) {
+      issues.push({ id: `theme-empty-${i}`, level: "block", text: `Theme day ${i + 1} is empty.` });
+    } else if (GLANCE_PLACEHOLDER_RE.test(label)) {
+      issues.push({ id: `theme-ph-${i}`, level: "block", text: `Theme day ${i + 1} still looks like a placeholder.` });
+    }
+  });
+  const hasCafeteria = (pkg.cafeteriaDays || []).some((d) => (d.main || "").trim() || (d.special || "").trim());
+  if (!pkg.noHotLunchWeek && !hasCafeteria && !pkg.cafeteriaBound) {
+    issues.push({ id: "cafe-missing", level: "block", text: "Cafeteria week is empty — fill menus or mark “No hot lunch this week”." });
+  }
+  (pkg.events || []).forEach((ev, i) => {
+    const title = (ev.title || "").trim();
+    const body = (ev.body || "").trim();
+    if (GLANCE_PLACEHOLDER_RE.test(title) || GLANCE_PLACEHOLDER_RE.test(body)) {
+      issues.push({ id: `ev-ph-${i}`, level: "block", text: `Event “${title || i + 1}” still has placeholder copy.` });
+    }
+    if (ev.pinToGlance) {
+      if (!ev.whenStart) issues.push({ id: `ev-time-${i}`, level: "block", text: `Pinned event “${title || i + 1}” needs a start time.` });
+      if (!(ev.place || "").trim()) issues.push({ id: `ev-place-${i}`, level: "block", text: `Pinned event “${title || i + 1}” needs a place.` });
+    }
+  });
+  (pkg.notes || []).forEach((note, i) => {
+    const title = (note.title || "").trim();
+    const body = (note.body || "").trim();
+    if (GLANCE_PLACEHOLDER_RE.test(title) || GLANCE_PLACEHOLDER_RE.test(body)) {
+      issues.push({ id: `note-ph-${i}`, level: "block", text: `Note “${title || i + 1}” still has placeholder copy.` });
+    }
+  });
+  return issues;
+}
+
+function glanceLogisticsChips(ev) {
+  const chips = [];
+  if (ev.entry) chips.push({ label: "Entry", value: ev.entry });
+  if (ev.pickupRules) chips.push({ label: "Pickup rules", value: ev.pickupRules });
+  if (ev.earlyDismissalNotice) chips.push({ label: "Early pickup", value: ev.earlyDismissalNotice });
+  if (ev.livestreamUrl) chips.push({ label: "Livestream", value: ev.livestreamUrl, href: ev.livestreamUrl });
+  if (ev.donations) chips.push({ label: "Donations", value: ev.donations });
+  if (ev.cost) chips.push({ label: "Cost", value: ev.cost });
+  return chips;
+}
+
+function fanOutGlanceCafeteria(pkg) {
+  (pkg.cafeteriaDays || []).forEach((day) => {
+    const main = (day.special || day.main || "").trim();
+    if (!main) return;
+    const menu = [
+      { id: `gm-${day.date}`, cat: "main", name: main, price: 4.5 },
+      ...LUNCH_SIDES.map((item) => ({ ...item })),
+    ];
+    state.lunchMenuByIso[day.date] = menu;
+  });
+}
+
+function fanOutGlanceEvents(pkg) {
+  (pkg.events || []).forEach((ev) => {
+    const eventId = ev.eventId || `e-glance-${ev.id}`;
+    ev.eventId = eventId;
+    const existing = state.schoolEvents.find((item) => item.id === eventId);
+    const payload = {
+      id: eventId,
+      kind: "dance",
+      source: "admin",
+      for: "all",
+      title: ev.title,
+      when: glanceEventWhenLabel(ev, true) || glanceHarborWhen(ev) || ev.whenStart || "",
+      where: ev.place || "",
+      who: ev.audience || "K–8",
+      unread: existing ? existing.unread : true,
+      going: existing?.going || false,
+      lang: "fr",
+      body: ev.body || "",
+      glanceLogistics: {
+        entry: ev.entry || "",
+        pickupRules: ev.pickupRules || "",
+        earlyDismissalNotice: ev.earlyDismissalNotice || "",
+        livestreamUrl: ev.livestreamUrl || "",
+        donations: ev.donations || "",
+        cost: ev.cost || "",
+      },
+      glanceWeek: pkg.weekStart,
+    };
+    if (existing) Object.assign(existing, payload);
+    else state.schoolEvents.unshift(payload);
+  });
+}
+
+function publishGlance(pkg, overrideReason) {
+  const issues = glancePublishIssues(pkg);
+  const blocking = issues.filter((i) => i.level === "block");
+  if (blocking.length && !(overrideReason || "").trim()) {
+    return { ok: false, issues: blocking };
+  }
+  pkg.status = "published";
+  pkg.publishedAt = new Date().toISOString();
+  pkg.publishOverrideReason = (overrideReason || "").trim();
+  fanOutGlanceCafeteria(pkg);
+  fanOutGlanceEvents(pkg);
+  persistGlances();
+  pushAlert({
+    for: "all",
+    section: "inbox",
+    ref: `glance-${pkg.weekStart}`,
+    title: "Coup d’œil published",
+    body: `Week of ${formatGlanceRange(pkg.weekStart, pkg.weekEnd)} is on Today.`,
+    href: "#/this-week",
+  });
+  return { ok: true, issues };
+}
+
+function saveGlanceDraft(pkg) {
+  if (pkg.status !== "published") pkg.status = "draft";
+  persistGlances();
+}
+
+function glanceComposerWeeks() {
+  const seeded = ["2026-12-07", "2026-12-14"];
+  const fromState = (state.weeklyGlances || []).map((g) => g.weekStart);
+  return [...new Set([...seeded, ...fromState])].sort();
+}
+
 const state = {
   role: (() => {
     const fromQuery = new URLSearchParams(location.search).get("role");
@@ -3246,6 +3643,11 @@ const state = {
   ],
   scan: null,
   sendHomeItems: loadSendHomeItems(),
+  weeklyGlances: loadGlances(),
+  glanceWeek: "2026-12-07",
+  glancePanel: "compose",
+  glanceOverride: "",
+  glanceExpandId: "",
 };
 
 const navByRole = {
@@ -3314,6 +3716,7 @@ const navByRole = {
     { id: "home", label: "School", href: "#/" },
     { id: "attendance", label: "Attendance", href: "#/admin/attendance" },
     { id: "scan", label: "Send home", href: "#/scan" },
+    { id: "glance", label: "Coup d’œil", href: "#/glance", hint: "Weekly composer" },
     { id: "setup", label: "Setup", href: "#/setup" },
     {
       id: "ops",
@@ -3367,6 +3770,7 @@ const mvpNavByRole = {
   admin: [
     ["home", "School board", "#/"],
     ["scan", "Send home", "#/scan"],
+    ["glance", "Coup d’œil", "#/glance"],
     ["attendance", "Attendance", "#/admin/attendance"],
     ["setup", "Setup", "#/setup"],
     ["messages", "Office inbox", "#/inbox"],
@@ -4313,6 +4717,79 @@ function remember(en, lang, translated) {
   ["Pick a size first.", "Choisissez une taille d’abord.", "请先选择尺码。", "ਪਹਿਲਾਂ ਸਾਈਜ਼ ਚੁਣੋ।", "Elige una talla primero."],
   ["That size is sold out.", "Cette taille est épuisée.", "该尺码已售罄。", "ਉਹ ਸਾਈਜ਼ ਖ਼ਤਮ ਹੈ।", "Esa talla está agotada."],
   ["Nothing in this aisle yet.", "Rien dans cette allée pour l’instant.", "这一类暂时没有商品。", "ਇਸ ਲੇਨ ਵਿਚ ਹਾਲੇ ਕੁਝ ਨਹੀਂ।", "Nada en este pasillo todavía."],
+  ["Coup d’œil", "Coup d’œil", "本周速览", "ਝਾਤ", "Vistazo"],
+  ["Composer Coup d’œil", "Composer Coup d’œil", "本周速览编辑", "ਝਾਤ ਕੰਪੋਜ਼ਰ", "Composer de vistazo"],
+  ["Full Coup d’œil", "Coup d’œil complet", "完整速览", "ਪੂਰੀ ਝਾਤ", "Vistazo completo"],
+  ["This week’s events", "Événements de la semaine", "本周活动", "ਇਸ ਹਫ਼ਤੇ ਦੀਆਂ ਘਟਨਾਵਾਂ", "Eventos de esta semana"],
+  ["Theme days", "Journées thématiques", "主题日", "ਥੀਮ ਦਿਨ", "Días temáticos"],
+  ["Theme label", "Thème", "主题标签", "ਥੀਮ ਲੇਬਲ", "Etiqueta del tema"],
+  ["Optional note", "Note optionnelle", "可选备注", "ਵਿਕਲਪਕ ਨੋਟ", "Nota opcional"],
+  ["Use posted cafeteria week", "Utiliser la semaine cafétéria publiée", "使用已发布食堂周", "ਪੋਸਟ ਕੀਤਾ ਕੈਫੇਟੇਰੀਆ ਹਫ਼ਤਾ", "Usar semana de cafetería publicada"],
+  ["No hot lunch this week", "Pas de dîner chaud cette semaine", "本周无热午餐", "ਇਸ ਹਫ਼ਤੇ ਗਰਮ ਲੰਚ ਨਹੀਂ", "Sin almuerzo caliente esta semana"],
+  ["Open hot lunch menu", "Ouvrir le menu du dîner chaud", "打开热午餐菜单", "ਗਰਮ ਲੰਚ ਮੀਨੂ ਖੋਲ੍ਹੋ", "Abrir menú de almuerzo"],
+  ["Commandez votre repas ici", "Commandez votre repas ici", "在此点餐", "ਇੱਥੇ ਖਾਣਾ ਆਰਡਰ ਕਰੋ", "Pida su comida aquí"],
+  ["Order lunch", "Commander le repas", "点午餐", "ਲੰਚ ਆਰਡਰ", "Pedir almuerzo"],
+  ["Add event", "Ajouter un événement", "添加活动", "ਘਟਨਾ ਜੋੜੋ", "Añadir evento"],
+  ["Add note", "Ajouter une note", "添加备注", "ਨੋਟ ਜੋੜੋ", "Añadir nota"],
+  ["Remove event", "Retirer l’événement", "移除活动", "ਘਟਨਾ ਹਟਾਓ", "Quitar evento"],
+  ["Remove note", "Retirer la note", "移除备注", "ਨੋਟ ਹਟਾਓ", "Quitar nota"],
+  ["Pin to glance", "Épingler au coup d’œil", "固定到速览", "ਝਾਤ ਤੇ ਪਿੰਨ", "Fijar en el vistazo"],
+  ["RSVP needed", "RSVP requis", "需要回复", "RSVP ਲੋੜੀਂਦਾ", "Se necesita RSVP"],
+  ["Pickup rules", "Règles de récupération", "接送规则", "ਪਿਕਅੱਪ ਨਿਯਮ", "Reglas de recogida"],
+  ["Early dismissal notice", "Avis de départ hâtif", "提前放学通知", "ਜਲਦੀ ਛੁੱਟੀ ਨੋਟਿਸ", "Aviso de salida temprana"],
+  ["Livestream URL", "URL de diffusion", "直播链接", "ਲਾਈਵਸਟ੍ਰੀਮ URL", "URL de transmisión"],
+  ["Donations", "Dons", "捐赠", "ਦਾਨ", "Donaciones"],
+  ["Entry", "Entrée", "入口", "ਐਂਟਰੀ", "Entrada"],
+  ["Starts", "Début", "开始", "ਸ਼ੁਰੂ", "Empieza"],
+  ["Ends", "Fin", "结束", "ਅੰਤ", "Termina"],
+  ["Audience", "Public", "对象", "ਦਰਸ਼ਕ", "Público"],
+  ["Email overrides", "Courriel — surcharges", "邮件覆盖", "ਈਮੇਲ ਓਵਰਰਾਈਡ", "Anulaciones de correo"],
+  ["Email subject", "Objet du courriel", "邮件主题", "ਈਮੇਲ ਵਿਸ਼ਾ", "Asunto del correo"],
+  ["Email intro", "Intro du courriel", "邮件引言", "ਈਮੇਲ ਜਾਣ-ਪਛਾਣ", "Intro del correo"],
+  ["Published", "Publié", "已发布", "ਪ੍ਰਕਾਸ਼ਿਤ", "Publicado"],
+  ["Draft", "Brouillon", "草稿", "ਡਰਾਫਟ", "Borrador"],
+  ["Ready", "Prêt", "就绪", "ਤਿਆਰ", "Listo"],
+  ["Save draft", "Enregistrer le brouillon", "保存草稿", "ਡਰਾਫਟ ਸੰਭਾਲੋ", "Guardar borrador"],
+  ["Publish to Today", "Publier sur Aujourd’hui", "发布到今日", "ਅੱਜ ਤੇ ਪ੍ਰਕਾਸ਼ਿਤ", "Publicar en Hoy"],
+  ["Emergency override reason", "Raison de la dérogation d’urgence", "紧急覆盖原因", "ਐਮਰਜੈਂਸੀ ਓਵਰਰਾਈਡ ਕਾਰਨ", "Motivo de anulación de emergencia"],
+  ["Short reason required to publish with incomplete fields", "Raison courte requise pour publier avec des champs incomplets", "字段不完整时发布需简短理由", "ਅਧੂਰੇ ਖੇਤਾਂ ਨਾਲ ਪ੍ਰਕਾਸ਼ਿਤ ਕਰਨ ਲਈ ਛੋਟਾ ਕਾਰਨ", "Motivo breve para publicar con campos incompletos"],
+  ["Publish blocked", "Publication bloquée", "发布已阻止", "ਪ੍ਰਕਾਸ਼ਨ ਬਲਾਕ", "Publicación bloqueada"],
+  ["Ready to publish", "Prêt à publier", "可以发布", "ਪ੍ਰਕਾਸ਼ਿਤ ਕਰਨ ਲਈ ਤਿਆਰ", "Listo para publicar"],
+  ["Theme days, cafeteria, and pinned logistics look complete.", "Thèmes, cafétéria et logistique épinglée semblent complets.", "主题日、食堂与置顶后勤信息完整。", "ਥੀਮ ਦਿਨ, ਕੈਫੇਟੇਰੀਆ ਅਤੇ ਪਿੰਨ ਲਾਜਿਸਟਿਕਸ ਪੂਰੇ ਲੱਗਦੇ ਹਨ।", "Temas, cafetería y logística fijada parecen completos."],
+  ["Save draft anytime. Publish needs a green checklist — or a short emergency override.", "Enregistrez le brouillon en tout temps. Publier exige une liste verte — ou une courte dérogation d’urgence.", "随时可存草稿。发布需完整清单——或简短紧急覆盖。", "ਕਦੇ ਵੀ ਡਰਾਫਟ ਸੰਭਾਲੋ। ਪ੍ਰਕਾਸ਼ਨ ਲਈ ਹਰੀ ਸੂਚੀ — ਜਾਂ ਛੋਟੀ ਐਮਰਜੈਂਸੀ ਓਵਰਰਾਈਡ।", "Guarde el borrador cuando quiera. Publicar exige lista verde — o una anulación breve."],
+  ["Draft saved.", "Brouillon enregistré.", "草稿已保存。", "ਡਰਾਫਟ ਸੰਭਾਲਿਆ।", "Borrador guardado."],
+  ["Publish blocked — fix the checklist or enter an override reason.", "Publication bloquée — corrigez la liste ou indiquez une dérogation.", "发布已阻止——请修复清单或填写覆盖理由。", "ਪ੍ਰਕਾਸ਼ਨ ਬਲਾਕ — ਸੂਚੀ ਠੀਕ ਕਰੋ ਜਾਂ ਓਵਰਰਾਈਡ ਕਾਰਨ ਲਿਖੋ।", "Publicación bloqueada — corrija la lista o indique un motivo."],
+  ["Published with emergency override. Families see it on Today.", "Publié avec dérogation d’urgence. Les familles le voient sur Aujourd’hui.", "已用紧急覆盖发布。家庭可在今日看到。", "ਐਮਰਜੈਂਸੀ ਓਵਰਰਾਈਡ ਨਾਲ ਪ੍ਰਕਾਸ਼ਿਤ। ਪਰਿਵਾਰ ਅੱਜ ਤੇ ਵੇਖਣਗੇ।", "Publicado con anulación de emergencia. Las familias lo ven en Hoy."],
+  ["Published. Families see Coup d’œil on Today; cafeteria and events were updated.", "Publié. Les familles voient le Coup d’œil sur Aujourd’hui; cafétéria et événements mis à jour.", "已发布。家庭可在今日看到速览；食堂与活动已更新。", "ਪ੍ਰਕਾਸ਼ਿਤ। ਪਰਿਵਾਰ ਅੱਜ ਤੇ ਝਾਤ ਵੇਖਣਗੇ; ਕੈਫੇਟੇਰੀਆ ਤੇ ਘਟਨਾਵਾਂ ਅੱਪਡੇਟ।", "Publicado. Las familias ven el vistazo en Hoy; cafetería y eventos actualizados."],
+  ["Compose", "Composer", "编辑", "ਲਿਖੋ", "Redactar"],
+  ["Parent preview", "Aperçu parent", "家长预览", "ਮਾਪੇ ਪੂਰਵਝਲਕ", "Vista previa para padres"],
+  ["Email preview", "Aperçu courriel", "邮件预览", "ਈਮੇਲ ਪੂਰਵਝਲਕ", "Vista previa del correo"],
+  ["Email digest preview", "Aperçu du digest courriel", "邮件摘要预览", "ਈਮੇਲ ਡਾਈਜੈਸਟ ਝਲਕ", "Vista previa del resumen"],
+  ["School week", "Semaine scolaire", "教学周", "ਸਕੂਲ ਹਫ਼ਤਾ", "Semana escolar"],
+  ["New empty week", "Nouvelle semaine vide", "新建空周", "ਨਵਾਂ ਖਾਲੀ ਹਫ਼ਤਾ", "Nueva semana vacía"],
+  ["Monday date (YYYY-MM-DD)", "Date du lundi (AAAA-MM-JJ)", "周一日期 (YYYY-MM-DD)", "ਸੋਮਵਾਰ ਮਿਤੀ (YYYY-MM-DD)", "Fecha del lunes (AAAA-MM-DD)"],
+  ["Build one structured week — themes, cafeteria, events with logistics, and notes — then publish to parent Today.", "Composez une semaine structurée — thèmes, cafétéria, événements avec logistique et notes — puis publiez sur Aujourd’hui.", "编排结构化一周——主题、食堂、带后勤的活动与备注——然后发布到家长今日。", "ਇੱਕ ਢਾਂਚਾਬੱਧ ਹਫ਼ਤਾ ਬਣਾਓ — ਥੀਮ, ਕੈਫੇਟੇਰੀਆ, ਲਾਜਿਸਟਿਕਸ ਵਾਲੀਆਂ ਘਟਨਾਵਾਂ ਤੇ ਨੋਟ — ਫਿਰ ਮਾਪਿਆਂ ਦੇ ਅੱਜ ਤੇ ਪ੍ਰਕਾਸ਼ਿਤ।", "Arme una semana estructurada — temas, cafetería, eventos con logística y notas — y publíquela en Hoy."],
+  ["Short dress-up labels for Mon–Fri. Empty days block publish.", "Courtes étiquettes de déguisement lun–ven. Les jours vides bloquent la publication.", "周一至周五简短装扮标签。空日会阻止发布。", "ਸੋਮ–ਸ਼ੁੱਕਰ ਲਈ ਛੋਟੇ ਪਹਿਰਾਵੇ ਲੇਬਲ। ਖਾਲੀ ਦਿਨ ਪ੍ਰਕਾਸ਼ਨ ਰੋਕਦੇ ਹਨ।", "Etiquetas cortas de disfraz lun–vie. Los días vacíos bloquean la publicación."],
+  ["Bind or edit five mains. Order CTA always opens Harbor cafeteria.", "Liez ou modifiez cinq plats. Le CTA ouvre toujours la cafétéria Harbor.", "绑定或编辑五个主菜。点餐按钮始终打开 Harbor 食堂。", "ਪੰਜ ਮੁੱਖ ਭੋਜਨ ਬਾਈਂਡ/ਸੋਧੋ। ਆਰਡਰ CTA ਹਮੇਸ਼ਾ Harbor ਕੈਫੇਟੇਰੀਆ ਖੋਲ੍ਹਦਾ ਹੈ।", "Vincule o edite cinco platos. El CTA siempre abre la cafetería Harbor."],
+  ["Logistics fields (entry, pickup, livestream, donations) stay structured — not buried in prose.", "Les champs logistiques (entrée, récupération, diffusion, dons) restent structurés — pas noyés dans le texte.", "后勤字段（入口、接送、直播、捐赠）保持结构化——不埋在段落里。", "ਲਾਜਿਸਟਿਕਸ ਖੇਤ (ਐਂਟਰੀ, ਪਿਕਅੱਪ, ਲਾਈਵ, ਦਾਨ) ਢਾਂਚੇ ਵਿਚ ਰਹਿੰਦੇ ਹਨ — ਲਿਖਤ ਵਿਚ ਦੱਬੇ ਨਹੀਂ।", "Los campos de logística (entrada, recogida, transmisión, donaciones) quedan estructurados — no enterrados en prosa."],
+  ["No events yet.", "Aucun événement pour l’instant.", "暂无活动。", "ਹਾਲੇ ਕੋਈ ਘਟਨਾ ਨਹੀਂ।", "Aún no hay eventos."],
+  ["No notes yet.", "Aucune note pour l’instant.", "暂无备注。", "ਹਾਲੇ ਕੋਈ ਨੋਟ ਨਹੀਂ।", "Aún no hay notas."],
+  ["No events", "Aucun événement", "无活动", "ਕੋਈ ਘਟਨਾ ਨਹੀਂ", "Sin eventos"],
+  ["No notes", "Aucune note", "无备注", "ਕੋਈ ਨੋਟ ਨਹੀਂ", "Sin notas"],
+  ["Open in Harbor", "Ouvrir dans Harbor", "在 Harbor 中打开", "Harbor ਵਿਚ ਖੋਲ੍ਹੋ", "Abrir en Harbor"],
+  ["See the full week in Harbor", "Voir toute la semaine dans Harbor", "在 Harbor 查看整周", "Harbor ਵਿਚ ਪੂਰਾ ਹਫ਼ਤਾ ਵੇਖੋ", "Ver toda la semana en Harbor"],
+  ["No email is sent in this prototype — preview only.", "Aucun courriel n’est envoyé dans ce prototype — aperçu seulement.", "本原型不发送邮件——仅预览。", "ਇਸ ਪ੍ਰੋਟੋਟਾਈਪ ਵਿਚ ਈਮੇਲ ਨਹੀਂ ਭੇਜੀ ਜਾਂਦੀ — ਸਿਰਫ਼ ਝਲਕ।", "En este prototipo no se envía correo — solo vista previa."],
+  ["Week of {range}", "Semaine du {range}", "{range} 这一周", "{range} ਦਾ ਹਫ਼ਤਾ", "Semana del {range}"],
+  ["Week of {range} · Abbey-Landry", "Semaine du {range} · Abbey-Landry", "{range} · Abbey-Landry", "{range} · Abbey-Landry", "Semana del {range} · Abbey-Landry"],
+  ["Back to Today", "Retour à Aujourd’hui", "返回今日", "ਅੱਜ ਤੇ ਵਾਪਸ", "Volver a Hoy"],
+  ["No published week yet.", "Aucune semaine publiée pour l’instant.", "尚无已发布的周。", "ਹਾਲੇ ਕੋਈ ਪ੍ਰਕਾਸ਼ਿਤ ਹਫ਼ਤਾ ਨਹੀਂ।", "Aún no hay una semana publicada."],
+  ["Coup d’œil composer is an office tool.", "Le compositeur Coup d’œil est un outil de bureau.", "速览编辑器是办公室工具。", "ਝਾਤ ਕੰਪੋਜ਼ਰ ਦਫ਼ਤਰੀ ਟੂਲ ਹੈ।", "El compositor de vistazo es una herramienta de oficina."],
+  ["Special", "Spécial", "特色", "ਖਾਸ", "Especial"],
+  ["Sides", "Accompagnements", "配菜", "ਸਾਈਡ", "Acompañamientos"],
+  ["Pinned", "Épinglé", "已固定", "ਪਿੰਨ", "Fijado"],
+  ["Event {n}", "Événement {n}", "活动 {n}", "ਘਟਨਾ {n}", "Evento {n}"],
+  ["Early pickup", "Départ hâtif", "提前接走", "ਜਲਦੀ ਪਿਕਅੱਪ", "Salida temprana"],
+  ["Livestream", "Diffusion", "直播", "ਲਾਈਵਸਟ੍ਰੀਮ", "Transmisión"],
 ].forEach(([en, fr, zh, pa, es]) => {
   BOOK[en] = { fr, zh, pa, es };
   TO_EN[en] = en;
@@ -4701,6 +5178,8 @@ const ICONS = {
   buy: "M7.2 6.2h12.1l-1.2 8.4H8.1L7.2 6.2Zm-.9-2.2 1.1 1.6h11.5l.7-1.6H6.3ZM9 18.2a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8Zm7.2 0a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8Z",
   publish:
     "M5 4.5h9.2L19 9.3V19.5A1.5 1.5 0 0 1 17.5 21h-12A1.5 1.5 0 0 1 4 19.5v-13A1.5 1.5 0 0 1 5.5 5H5Zm8.2.8v3.6H17L13.2 5.3ZM8 12.2h8V14H8v-1.8Zm0 3.2h5.5V17H8v-1.6Z",
+  glance:
+    "M4.5 5.2h15v2.1h-15V5.2Zm0 4.2h15v9.4a1.5 1.5 0 0 1-1.5 1.5h-12a1.5 1.5 0 0 1-1.5-1.5V9.4Zm2.4 2.2v1.7h4.2v-1.7H6.9Zm0 3.2v1.7h10.2v-1.7H6.9Z",
   duty: "M8.2 3.5h7.6v2.2h3.5V20a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4.3 20V5.7h3.9V3.5Zm1.8 1.6v.6h4V5.1H10Zm-3.9 2.4v12.4h12V7.5H6.1Zm3.2 3.2 1.5 1.5 3.8-3.8 1.3 1.3-5.1 5.1-2.8-2.8 1.3-1.3Z",
   ops: "M4.5 5.2h6.2v6.2H4.5V5.2Zm0 7.4h6.2v6.2H4.5v-6.2Zm8.8-7.4H19.5v6.2h-6.2V5.2Zm0 7.4H19.5v6.2h-6.2v-6.2ZM6.2 6.9v2.8h2.8V6.9H6.2Zm0 7.4v2.8h2.8v-2.8H6.2Zm8.8-7.4v2.8h2.8V6.9h-2.8Zm0 7.4v2.8h2.8v-2.8h-2.8Z",
   cal: "M8 3.2h1.8V5h4.4V3.2H16V5h2.2A1.8 1.8 0 0 1 20 6.8V19a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 19V6.8A1.8 1.8 0 0 1 5.8 5H8V3.2ZM5.8 9.5V19h12.4V9.5H5.8Zm2.4 2.4 1.3 1.3 3.4-3.4 1.2 1.2-4.6 4.6-2.5-2.5 1.2-1.2Z",
@@ -5113,6 +5592,7 @@ function parentFocusHome() {
           ${parentFocusComingUp()}
         </div>
       </div>
+      ${parentGlanceModule()}
       ${parentFocusLunch()}
     </div>
   `;
@@ -7507,6 +7987,7 @@ function adminHome() {
       ${setupBtn()}
       ${configureBtn()}
       ${sendHomeBtn()}
+      ${glanceBtn()}
       <a class="btn ghost" href="#/alerts">Send a reminder</a>
     </div>
     <section class="metrics">
@@ -9162,6 +9643,501 @@ function claimView(token) {
   });
 }
 
+function glanceBtn(extraClass = "ghost") {
+  return `<a class="btn ${extraClass}" href="#/glance">${icon("glance", 16)}${tx("Coup d’œil")}</a>`;
+}
+
+function parentGlanceModule() {
+  const pkg = latestPublishedGlance();
+  if (!pkg) return "";
+  const range = formatGlanceRange(pkg.weekStart, pkg.weekEnd);
+  const todayIso = parentDashTodayIso();
+  const themeToday = (pkg.themeDays || []).find((d) => d.date === todayIso);
+  const themes = (pkg.themeDays || [])
+    .map((d) => {
+      const meta = lunchDateMeta(d.date);
+      const on = d.date === todayIso;
+      return `<div class="glance-chip ${on ? "is-today" : ""}"><span class="kicker">${tx(meta.dow)}</span><strong>${d.label || "—"}</strong></div>`;
+    })
+    .join("");
+  const cafe = (pkg.cafeteriaDays || [])
+    .map((d) => {
+      const meta = lunchDateMeta(d.date);
+      return `<div class="glance-chip"><span class="kicker">${tx(meta.dow)}</span><strong>${d.special || d.main || "—"}</strong></div>`;
+    })
+    .join("");
+  const events = (pkg.events || [])
+    .filter((e) => e.pinToGlance !== false)
+    .slice(0, 3)
+    .map((ev) => {
+      const href = ev.eventId ? `#/events/${ev.eventId}` : "#/this-week";
+      const chips = glanceLogisticsChips(ev)
+        .slice(0, 3)
+        .map((c) => `<span class="glance-log-chip">${tx(c.label)}</span>`)
+        .join("");
+      return `<a class="glance-event-row" href="${href}"><span><strong>${ev.title}</strong><span class="kicker">${glanceEventWhenLabel(ev)}${ev.place ? ` · ${ev.place}` : ""}</span></span><span class="glance-log-chips">${chips}</span></a>`;
+    })
+    .join("");
+  const notes = (pkg.notes || [])
+    .filter((n) => n.pinToGlance !== false)
+    .slice(0, 2)
+    .map((n) => `<div class="glance-note"><strong>${n.title}</strong><p>${n.body}</p></div>`)
+    .join("");
+  return `
+    <section class="card panel parent-glance" id="coup-doeil">
+      <div class="widget-head">
+        <h2>${tx("Coup d’œil")} · ${tx("This week")}</h2>
+        <a href="#/this-week">${tx("See all")}</a>
+      </div>
+      <p class="lede glance-lede">${txf("Week of {range}", { range })}${
+        themeToday?.label ? ` · <strong>${tx("Today")}: ${themeToday.label}</strong>` : ""
+      }</p>
+      <p class="kicker glance-section-label">${tx("Theme days")}</p>
+      <div class="glance-strip">${themes}</div>
+      <p class="kicker glance-section-label">${tx("Cafeteria")}</p>
+      <div class="glance-strip">${cafe}</div>
+      <div class="parent-lunch-foot glance-order-foot">
+        <a class="btn" href="#/lunch">${tx("Order lunch")}</a>
+        <a class="btn ghost" href="#/this-week">${tx("Full Coup d’œil")}</a>
+      </div>
+      ${events ? `<p class="kicker glance-section-label">${tx("This week’s events")}</p><div class="glance-events">${events}</div>` : ""}
+      ${notes ? `<p class="kicker glance-section-label">${tx("Notes")}</p><div class="glance-notes">${notes}</div>` : ""}
+    </section>`;
+}
+
+function parentThisWeekView() {
+  const pkg = latestPublishedGlance();
+  paintChrome("home");
+  setCrumbs([boardCrumb(), { label: "Coup d’œil", href: "#/this-week" }]);
+  if (!pkg) {
+    view.innerHTML = `
+      ${notice()}
+      <div class="hero"><div><h1>${tx("Coup d’œil")}</h1><p class="lede">${tx("No published week yet.")}</p></div></div>`;
+    return;
+  }
+  const range = formatGlanceRange(pkg.weekStart, pkg.weekEnd);
+  const moduleHtml = parentGlanceModule()
+    .replace('id="coup-doeil"', 'id="coup-doeil-full"')
+    .replace(`href="#/this-week">${tx("See all")}`, `href="#/lunch">${tx("Cafeteria")}`);
+  view.innerHTML = `
+    ${notice()}
+    <div class="hero">
+      <div>
+        <h1>${tx("Coup d’œil")}</h1>
+        <p class="lede">${txf("Week of {range} · Abbey-Landry", { range })}</p>
+      </div>
+      <a class="btn ghost" href="#/">${tx("Back to Today")}</a>
+    </div>
+    ${moduleHtml}
+  `;
+}
+
+function glanceStatusPill(pkg) {
+  if (pkg.status === "published") return pill("Published");
+  if (pkg.status === "ready") return pill("Ready", "amber");
+  return pill("Draft", "amber");
+}
+
+function glanceReadForm(pkg) {
+  const weekStart = document.getElementById("glance-week")?.value || pkg.weekStart;
+  pkg.themeDays = glanceWeekdayIsos(weekStart).map((date, i) => ({
+    date,
+    label: document.getElementById(`theme-label-${i}`)?.value.trim() || "",
+    optionalNote: document.getElementById(`theme-note-${i}`)?.value.trim() || "",
+  }));
+  pkg.cafeteriaDays = glanceWeekdayIsos(weekStart).map((date, i) => ({
+    date,
+    main: document.getElementById(`cafe-main-${i}`)?.value.trim() || "",
+    sides: document.getElementById(`cafe-sides-${i}`)?.value.trim() || "",
+    special: document.getElementById(`cafe-special-${i}`)?.value.trim() || "",
+    orderEnabled: true,
+  }));
+  pkg.cafeteriaBound = !!document.getElementById("cafe-bound")?.checked;
+  pkg.noHotLunchWeek = !!document.getElementById("cafe-none")?.checked;
+  pkg.emailOverrides = {
+    subject: document.getElementById("email-subject")?.value.trim() || "",
+    intro: document.getElementById("email-intro")?.value.trim() || "",
+  };
+  const eventCount = Number(document.getElementById("glance-event-count")?.value || 0);
+  const events = [];
+  for (let i = 0; i < eventCount; i += 1) {
+    const id = document.getElementById(`ev-id-${i}`)?.value || `ge-${Date.now()}-${i}`;
+    events.push({
+      id,
+      eventId: document.getElementById(`ev-eventId-${i}`)?.value || "",
+      title: document.getElementById(`ev-title-${i}`)?.value.trim() || "",
+      whenStart: document.getElementById(`ev-start-${i}`)?.value || "",
+      whenEnd: document.getElementById(`ev-end-${i}`)?.value || "",
+      place: document.getElementById(`ev-place-${i}`)?.value.trim() || "",
+      audience: document.getElementById(`ev-audience-${i}`)?.value.trim() || "",
+      entry: document.getElementById(`ev-entry-${i}`)?.value.trim() || "",
+      pickupRules: document.getElementById(`ev-pickup-${i}`)?.value.trim() || "",
+      earlyDismissalNotice: document.getElementById(`ev-early-${i}`)?.value.trim() || "",
+      livestreamUrl: document.getElementById(`ev-live-${i}`)?.value.trim() || "",
+      cost: document.getElementById(`ev-cost-${i}`)?.value.trim() || "",
+      donations: document.getElementById(`ev-donations-${i}`)?.value.trim() || "",
+      rsvpNeeded: !!document.getElementById(`ev-rsvp-${i}`)?.checked,
+      pinToGlance: !!document.getElementById(`ev-pin-${i}`)?.checked,
+      body: document.getElementById(`ev-body-${i}`)?.value.trim() || "",
+    });
+  }
+  pkg.events = events;
+  const noteCount = Number(document.getElementById("glance-note-count")?.value || 0);
+  const notes = [];
+  for (let i = 0; i < noteCount; i += 1) {
+    notes.push({
+      id: document.getElementById(`note-id-${i}`)?.value || `gn-${Date.now()}-${i}`,
+      title: document.getElementById(`note-title-${i}`)?.value.trim() || "",
+      body: document.getElementById(`note-body-${i}`)?.value.trim() || "",
+      pinToGlance: !!document.getElementById(`note-pin-${i}`)?.checked,
+    });
+  }
+  pkg.notes = notes;
+  return pkg;
+}
+
+function glanceEventEditorHtml(ev, i) {
+  const open = state.glanceExpandId === ev.id || state.glanceExpandId === String(i);
+  return `
+    <details class="glance-editor-block" data-ev-block="${i}" ${open ? "open" : ""}>
+      <summary><strong>${ev.title || txf("Event {n}", { n: i + 1 })}</strong> ${ev.pinToGlance ? pill("Pinned") : ""}</summary>
+      <input type="hidden" id="ev-id-${i}" value="${ev.id || ""}" />
+      <input type="hidden" id="ev-eventId-${i}" value="${ev.eventId || ""}" />
+      <div class="grid-2 glance-fields">
+        <div class="field"><label for="ev-title-${i}">${tx("Title")}</label><input id="ev-title-${i}" value="${(ev.title || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="ev-audience-${i}">${tx("Audience")}</label><input id="ev-audience-${i}" value="${(ev.audience || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="ev-start-${i}">${tx("Starts")}</label><input id="ev-start-${i}" type="datetime-local" value="${ev.whenStart || ""}" /></div>
+        <div class="field"><label for="ev-end-${i}">${tx("Ends")}</label><input id="ev-end-${i}" type="datetime-local" value="${ev.whenEnd || ""}" /></div>
+        <div class="field"><label for="ev-place-${i}">${tx("Where")}</label><input id="ev-place-${i}" value="${(ev.place || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="ev-cost-${i}">${tx("Cost")}</label><input id="ev-cost-${i}" value="${(ev.cost || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="ev-entry-${i}">${tx("Entry")}</label><input id="ev-entry-${i}" value="${(ev.entry || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="ev-pickup-${i}">${tx("Pickup rules")}</label><input id="ev-pickup-${i}" value="${(ev.pickupRules || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="ev-early-${i}">${tx("Early dismissal notice")}</label><input id="ev-early-${i}" value="${(ev.earlyDismissalNotice || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="ev-live-${i}">${tx("Livestream URL")}</label><input id="ev-live-${i}" value="${(ev.livestreamUrl || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="ev-donations-${i}">${tx("Donations")}</label><input id="ev-donations-${i}" value="${(ev.donations || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field glance-check-row">
+          <label><input type="checkbox" id="ev-pin-${i}" ${ev.pinToGlance !== false ? "checked" : ""} /> ${tx("Pin to glance")}</label>
+          <label><input type="checkbox" id="ev-rsvp-${i}" ${ev.rsvpNeeded ? "checked" : ""} /> ${tx("RSVP needed")}</label>
+        </div>
+      </div>
+      <div class="field"><label for="ev-body-${i}">${tx("What families need to know")}</label><textarea id="ev-body-${i}" rows="3">${ev.body || ""}</textarea></div>
+      <button type="button" class="btn ghost" data-remove-event="${i}">${tx("Remove event")}</button>
+    </details>`;
+}
+
+function glanceNoteEditorHtml(note, i) {
+  return `
+    <div class="glance-editor-block">
+      <input type="hidden" id="note-id-${i}" value="${note.id || ""}" />
+      <div class="grid-2 glance-fields">
+        <div class="field"><label for="note-title-${i}">${tx("Title")}</label><input id="note-title-${i}" value="${(note.title || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field glance-check-row" style="align-self:end"><label><input type="checkbox" id="note-pin-${i}" ${note.pinToGlance !== false ? "checked" : ""} /> ${tx("Pin to glance")}</label></div>
+      </div>
+      <div class="field"><label for="note-body-${i}">${tx("Note")}</label><textarea id="note-body-${i}" rows="3">${note.body || ""}</textarea></div>
+      <button type="button" class="btn ghost" data-remove-note="${i}">${tx("Remove note")}</button>
+    </div>`;
+}
+
+function glanceChecklistHtml(pkg) {
+  const issues = glancePublishIssues(pkg);
+  if (!issues.length) {
+    return `<div class="banner glance-check-ok"><strong>${tx("Ready to publish")}</strong> · ${tx("Theme days, cafeteria, and pinned logistics look complete.")}</div>`;
+  }
+  return `
+    <div class="banner risk glance-check-block">
+      <div>
+        <strong>${tx("Publish blocked")}</strong>
+        <ul class="glance-issue-list">
+          ${issues.map((issue) => `<li>${issue.text}</li>`).join("")}
+        </ul>
+        <p class="kicker" style="margin:8px 0 0">${tx("Save draft anytime. Publish needs a green checklist — or a short emergency override.")}</p>
+      </div>
+    </div>`;
+}
+
+function glanceEmailPreviewHtml(pkg) {
+  const range = formatGlanceRange(pkg.weekStart, pkg.weekEnd);
+  const subject = pkg.emailOverrides?.subject || `Coup d’œil — Abbey-Landry · ${range}`;
+  const intro = pkg.emailOverrides?.intro || (pkg.notes?.[0]?.body || "");
+  return `
+    <article class="card panel glance-email-preview">
+      <div class="kicker">${tx("Email digest preview")}</div>
+      <h2>${subject}</h2>
+      ${intro ? `<p class="lede">${intro}</p>` : ""}
+      <p class="kicker">${tx("Theme days")}</p>
+      <ul>${(pkg.themeDays || []).map((d) => `<li><strong>${tx(lunchDateMeta(d.date).dow)}</strong> — ${d.label || "—"}</li>`).join("")}</ul>
+      <p class="kicker">${tx("Cafeteria")}</p>
+      <ul>${(pkg.cafeteriaDays || []).map((d) => `<li><strong>${tx(lunchDateMeta(d.date).dow)}</strong> — ${d.special || d.main || "—"}</li>`).join("")}</ul>
+      <p class="kicker">${tx("This week’s events")}</p>
+      <ul>${(pkg.events || [])
+        .map((ev) => {
+          const logs = glanceLogisticsChips(ev)
+            .slice(0, 3)
+            .map((c) => c.value)
+            .join(" · ");
+          return `<li><strong>${ev.title}</strong> — ${glanceEventWhenLabel(ev)}${ev.place ? ` · ${ev.place}` : ""}${logs ? `<br/><span class="kicker">${logs}</span>` : ""} · <a href="#/events/${ev.eventId || ""}">${tx("Open in Harbor")}</a></li>`;
+        })
+        .join("") || `<li class="kicker">${tx("No events")}</li>`}</ul>
+      <p class="kicker">${tx("Notes")}</p>
+      <ul>${(pkg.notes || []).map((n) => `<li><strong>${n.title}</strong> — ${n.body}</li>`).join("") || `<li class="kicker">${tx("No notes")}</li>`}</ul>
+      <p class="lede" style="margin-top:14px"><a href="#/this-week">${tx("See the full week in Harbor")}</a></p>
+      <p class="kicker">${tx("No email is sent in this prototype — preview only.")}</p>
+    </article>`;
+}
+
+function glanceParentPreviewHtml(pkg) {
+  const range = formatGlanceRange(pkg.weekStart, pkg.weekEnd);
+  return `
+    <article class="card panel">
+      <div class="widget-head"><h2>${tx("Parent glance preview")}</h2><span class="kicker">${txf("Week of {range}", { range })}</span></div>
+      <div class="glance-strip">${(pkg.themeDays || [])
+        .map((d) => `<div class="glance-chip"><span class="kicker">${tx(lunchDateMeta(d.date).dow)}</span><strong>${d.label || "—"}</strong></div>`)
+        .join("")}</div>
+      <div class="glance-strip" style="margin-top:8px">${(pkg.cafeteriaDays || [])
+        .map((d) => `<div class="glance-chip"><span class="kicker">${tx(lunchDateMeta(d.date).dow)}</span><strong>${d.special || d.main || "—"}</strong></div>`)
+        .join("")}</div>
+      <div class="glance-events" style="margin-top:12px">${(pkg.events || [])
+        .map((ev) => `<div class="glance-event-row"><span><strong>${ev.title}</strong><span class="kicker">${glanceEventWhenLabel(ev)} · ${ev.place || ""}</span></span></div>`)
+        .join("")}</div>
+    </article>`;
+}
+
+function adminGlanceView(panel) {
+  if (!requireStaff()) return;
+  if (state.role !== "admin") {
+    state.notice = tx("Coup d’œil composer is an office tool.");
+    location.hash = "#/";
+    return;
+  }
+  const weekStart = mondayIso(state.glanceWeek || "2026-12-07");
+  state.glanceWeek = weekStart;
+  const pkg = ensureGlance(weekStart);
+  const activePanel = panel || state.glancePanel || "compose";
+  state.glancePanel = activePanel;
+  const issues = glancePublishIssues(pkg);
+  const weeks = glanceComposerWeeks();
+  paintChrome("glance");
+  setCrumbs([boardCrumb(), { label: "Coup d’œil", href: "#/glance" }]);
+  view.innerHTML = `
+    ${notice()}
+    <div class="hero">
+      <div>
+        <h1>${tx("Composer Coup d’œil")}</h1>
+        <p class="lede">${tx("Build one structured week — themes, cafeteria, events with logistics, and notes — then publish to parent Today.")}</p>
+      </div>
+      <div class="actions" style="margin-top:0">
+        ${glanceStatusPill(pkg)}
+      </div>
+    </div>
+    <div class="event-filters glance-panels" role="tablist" aria-label="${tx("Composer Coup d’œil")}">
+      <button type="button" data-glance-panel="compose" class="${activePanel === "compose" ? "is-on" : ""}">${tx("Compose")}</button>
+      <button type="button" data-glance-panel="preview" class="${activePanel === "preview" ? "is-on" : ""}">${tx("Parent preview")}</button>
+      <button type="button" data-glance-panel="email" class="${activePanel === "email" ? "is-on" : ""}">${tx("Email preview")}</button>
+    </div>
+    <section class="card panel" style="padding-bottom:18px;margin-bottom:16px">
+      <div class="grid-2 glance-fields">
+        <div class="field">
+          <label for="glance-week">${tx("School week")}</label>
+          <select id="glance-week">
+            ${weeks
+              .map((w) => {
+                const label = formatGlanceRange(w, fridayFromMonday(w));
+                return `<option value="${w}" ${w === weekStart ? "selected" : ""}>${label}${glanceByWeek(w)?.status === "published" ? " · " + tx("Published") : ""}</option>`;
+              })
+              .join("")}
+          </select>
+        </div>
+        <div class="field" style="align-self:end">
+          <button type="button" class="btn ghost" id="glance-new-week">${tx("New empty week")}</button>
+        </div>
+      </div>
+    </section>
+    ${
+      activePanel === "email"
+        ? glanceEmailPreviewHtml(pkg)
+        : activePanel === "preview"
+          ? glanceParentPreviewHtml(pkg)
+          : `
+    ${glanceChecklistHtml(pkg)}
+    <form id="glance-form" class="glance-form">
+      <input type="hidden" id="glance-event-count" value="${(pkg.events || []).length}" />
+      <input type="hidden" id="glance-note-count" value="${(pkg.notes || []).length}" />
+      <section class="card panel" style="padding-bottom:18px;margin-bottom:16px">
+        <h2>${tx("Theme days")}</h2>
+        <p class="lede" style="margin-bottom:12px">${tx("Short dress-up labels for Mon–Fri. Empty days block publish.")}</p>
+        <div class="glance-theme-grid">
+          ${(pkg.themeDays || [])
+            .map((day, i) => {
+              const meta = lunchDateMeta(day.date);
+              return `<div class="field"><label for="theme-label-${i}">${tx(meta.dow)} ${meta.day}</label><input id="theme-label-${i}" value="${(day.label || "").replace(/"/g, "&quot;")}" placeholder="${tx("Theme label")}" /><input id="theme-note-${i}" value="${(day.optionalNote || "").replace(/"/g, "&quot;")}" placeholder="${tx("Optional note")}" style="margin-top:6px" /></div>`;
+            })
+            .join("")}
+        </div>
+      </section>
+      <section class="card panel" style="padding-bottom:18px;margin-bottom:16px">
+        <h2>${tx("Cafeteria")}</h2>
+        <p class="lede" style="margin-bottom:12px">${tx("Bind or edit five mains. Order CTA always opens Harbor cafeteria.")}</p>
+        <div class="glance-check-row" style="margin-bottom:12px">
+          <label><input type="checkbox" id="cafe-bound" ${pkg.cafeteriaBound ? "checked" : ""} /> ${tx("Use posted cafeteria week")}</label>
+          <label><input type="checkbox" id="cafe-none" ${pkg.noHotLunchWeek ? "checked" : ""} /> ${tx("No hot lunch this week")}</label>
+        </div>
+        <div class="glance-theme-grid">
+          ${(pkg.cafeteriaDays || [])
+            .map((day, i) => {
+              const meta = lunchDateMeta(day.date);
+              return `<div class="field"><label for="cafe-main-${i}">${tx(meta.dow)} ${meta.day}</label><input id="cafe-main-${i}" value="${(day.main || "").replace(/"/g, "&quot;")}" placeholder="${tx("Main")}" /><input id="cafe-sides-${i}" value="${(day.sides || "").replace(/"/g, "&quot;")}" placeholder="${tx("Sides")}" style="margin-top:6px" /><input id="cafe-special-${i}" value="${(day.special || "").replace(/"/g, "&quot;")}" placeholder="${tx("Special")}" style="margin-top:6px" /></div>`;
+            })
+            .join("")}
+        </div>
+        <p class="kicker" style="margin-top:10px"><a href="#/lunch">${tx("Open hot lunch menu")}</a> · ${tx("Commandez votre repas ici")} → <code>#/lunch</code></p>
+      </section>
+      <section class="card panel" style="padding-bottom:18px;margin-bottom:16px">
+        <div class="widget-head"><h2>${tx("Events")}</h2><button type="button" class="btn ghost" id="glance-add-event">${tx("Add event")}</button></div>
+        <p class="lede" style="margin-bottom:12px">${tx("Logistics fields (entry, pickup, livestream, donations) stay structured — not buried in prose.")}</p>
+        ${(pkg.events || []).map((ev, i) => glanceEventEditorHtml(ev, i)).join("") || `<p class="doc-empty">${tx("No events yet.")}</p>`}
+      </section>
+      <section class="card panel" style="padding-bottom:18px;margin-bottom:16px">
+        <div class="widget-head"><h2>${tx("Notes")}</h2><button type="button" class="btn ghost" id="glance-add-note">${tx("Add note")}</button></div>
+        ${(pkg.notes || []).map((note, i) => glanceNoteEditorHtml(note, i)).join("") || `<p class="doc-empty">${tx("No notes yet.")}</p>`}
+      </section>
+      <section class="card panel" style="padding-bottom:18px;margin-bottom:16px">
+        <h2>${tx("Email overrides")}</h2>
+        <div class="field"><label for="email-subject">${tx("Email subject")}</label><input id="email-subject" value="${(pkg.emailOverrides?.subject || "").replace(/"/g, "&quot;")}" /></div>
+        <div class="field"><label for="email-intro">${tx("Email intro")}</label><textarea id="email-intro" rows="2">${pkg.emailOverrides?.intro || ""}</textarea></div>
+      </section>
+      <section class="card panel" style="padding-bottom:18px">
+        <h2>${tx("Publish")}</h2>
+        ${issues.length ? `<div class="field"><label for="glance-override">${tx("Emergency override reason")}</label><textarea id="glance-override" rows="2" placeholder="${tx("Short reason required to publish with incomplete fields")}">${state.glanceOverride || ""}</textarea></div>` : ""}
+        <div class="actions">
+          <button type="submit" class="btn ghost" id="glance-save" data-action="draft">${tx("Save draft")}</button>
+          <button type="submit" class="btn" id="glance-publish" data-action="publish" ${issues.length ? "disabled" : ""}>${tx("Publish to Today")}</button>
+        </div>
+      </section>
+    </form>`
+    }
+  `;
+
+  const overrideField = document.getElementById("glance-override");
+  const publishBtn = document.getElementById("glance-publish");
+  overrideField?.addEventListener("input", () => {
+    if (!publishBtn) return;
+    publishBtn.disabled = issues.length > 0 && !overrideField.value.trim();
+  });
+  if (publishBtn && issues.length && overrideField?.value.trim()) publishBtn.disabled = false;
+
+  view.querySelectorAll("[data-glance-panel]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (activePanel === "compose") {
+        const current = glanceByWeek(weekStart);
+        if (current) glanceReadForm(current);
+        persistGlances();
+      }
+      state.glancePanel = btn.dataset.glancePanel;
+      location.hash = btn.dataset.glancePanel === "compose" ? "#/glance" : `#/glance/${btn.dataset.glancePanel}`;
+      adminGlanceView(btn.dataset.glancePanel);
+    });
+  });
+  document.getElementById("glance-week")?.addEventListener("change", (e) => {
+    if (activePanel === "compose") {
+      const current = glanceByWeek(weekStart);
+      if (current) glanceReadForm(current);
+      persistGlances();
+    }
+    state.glanceWeek = e.target.value;
+    adminGlanceView(activePanel);
+  });
+  document.getElementById("glance-new-week")?.addEventListener("click", () => {
+    const next = prompt(tx("Monday date (YYYY-MM-DD)"), "2026-12-21");
+    if (!next) return;
+    const start = mondayIso(next);
+    if (!glanceByWeek(start)) {
+      state.weeklyGlances.push(emptyGlance(start));
+      persistGlances();
+    }
+    state.glanceWeek = start;
+    state.glancePanel = "compose";
+    adminGlanceView("compose");
+  });
+  if (activePanel !== "compose") return;
+
+  const syncAndRender = () => {
+    glanceReadForm(pkg);
+    persistGlances();
+    adminGlanceView("compose");
+  };
+  document.getElementById("glance-add-event")?.addEventListener("click", () => {
+    glanceReadForm(pkg);
+    const id = `ge-${Date.now()}`;
+    pkg.events.push({
+      id,
+      title: "",
+      whenStart: `${weekStart}T09:00`,
+      whenEnd: `${weekStart}T10:00`,
+      place: "",
+      audience: "K–8",
+      entry: "",
+      pickupRules: "",
+      earlyDismissalNotice: "",
+      livestreamUrl: "",
+      cost: "",
+      donations: "",
+      rsvpNeeded: false,
+      pinToGlance: true,
+      body: "",
+      eventId: "",
+    });
+    state.glanceExpandId = id;
+    persistGlances();
+    adminGlanceView("compose");
+  });
+  document.getElementById("glance-add-note")?.addEventListener("click", () => {
+    glanceReadForm(pkg);
+    pkg.notes.push({ id: `gn-${Date.now()}`, title: "", body: "", pinToGlance: true });
+    persistGlances();
+    adminGlanceView("compose");
+  });
+  view.querySelectorAll("[data-remove-event]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      glanceReadForm(pkg);
+      pkg.events.splice(Number(btn.dataset.removeEvent), 1);
+      persistGlances();
+      adminGlanceView("compose");
+    });
+  });
+  view.querySelectorAll("[data-remove-note]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      glanceReadForm(pkg);
+      pkg.notes.splice(Number(btn.dataset.removeNote), 1);
+      persistGlances();
+      adminGlanceView("compose");
+    });
+  });
+  document.getElementById("glance-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    glanceReadForm(pkg);
+    const action = e.submitter?.dataset?.action || "draft";
+    if (action === "draft") {
+      saveGlanceDraft(pkg);
+      state.notice = tx("Draft saved.");
+      adminGlanceView("compose");
+      return;
+    }
+    const override = document.getElementById("glance-override")?.value || "";
+    state.glanceOverride = override;
+    const result = publishGlance(pkg, override);
+    if (!result.ok) {
+      state.notice = tx("Publish blocked — fix the checklist or enter an override reason.");
+      adminGlanceView("compose");
+      return;
+    }
+    state.glanceOverride = "";
+    state.notice = result.issues.length
+      ? tx("Published with emergency override. Families see it on Today.")
+      : tx("Published. Families see Coup d’œil on Today; cafeteria and events were updated.");
+    adminGlanceView("compose");
+  });
+}
+
 function sendHomeBtn(extraClass = "") {
   return `<a class="btn ${extraClass}" href="#/scan">${icon("scan", 16)}${tx("Send home")}</a>`;
 }
@@ -9190,6 +10166,7 @@ function mvpStaffHome() {
         ${isTeacher ? "" : setupBtn()}
         ${isTeacher ? "" : configureBtn()}
         ${sendHomeBtn()}
+        ${isTeacher ? "" : glanceBtn()}
       </div>
     </div>
     <section class="metrics">
@@ -9646,6 +10623,29 @@ function eventsView(id) {
       ${sourcePill(item.source)}
       ${aiBar(item.id, item.lang || "en", item.body)}
       <p class="event-meta">${tx(item.where)} · ${tx(item.who)}</p>
+      ${
+        item.glanceLogistics
+          ? `<div class="glance-logistics">
+              ${glanceLogisticsChips({
+                entry: item.glanceLogistics.entry,
+                pickupRules: item.glanceLogistics.pickupRules,
+                earlyDismissalNotice: item.glanceLogistics.earlyDismissalNotice,
+                livestreamUrl: item.glanceLogistics.livestreamUrl,
+                donations: item.glanceLogistics.donations,
+                cost: item.glanceLogistics.cost,
+              })
+                .map(
+                  (c) =>
+                    `<div class="glance-log-row"><span class="kicker">${tx(c.label)}</span>${
+                      c.href
+                        ? `<a href="${c.href}" target="_blank" rel="noopener">${c.value}</a>`
+                        : `<strong>${c.value}</strong>`
+                    }</div>`
+                )
+                .join("")}
+            </div>`
+          : ""
+      }
       <div class="doc-sheet">${bodyShown}</div>
       ${
         state.role === "parent" && item.kind !== "fundraiser"
@@ -11263,6 +12263,15 @@ function render() {
     return setupView();
   }
   if (parts[0] === "claim") return claimView(parts[1] || "demo-jordan");
+  if (parts[0] === "glance") {
+    if (parts[1] === "preview" || parts[1] === "email") return adminGlanceView(parts[1]);
+    if (parts[1] && /^\d{4}-\d{2}-\d{2}$/.test(parts[1])) {
+      state.glanceWeek = parts[1];
+      return adminGlanceView(parts[2] || "compose");
+    }
+    return adminGlanceView("compose");
+  }
+  if (parts[0] === "this-week") return parentThisWeekView();
 
   if (state.edition === "mvp") {
     if (parts[0] === "inbox") return mvpInbox(parts[1]);
@@ -11390,4 +12399,11 @@ window.matchMedia("(min-width: 981px)").addEventListener("change", (e) => {
 
 window.addEventListener("hashchange", render);
 applySchoolTheme();
+// Seeded published glance should already fan out cafeteria + events for the demo.
+(state.weeklyGlances || [])
+  .filter((g) => g.status === "published")
+  .forEach((g) => {
+    fanOutGlanceCafeteria(g);
+    fanOutGlanceEvents(g);
+  });
 render();
