@@ -4821,3 +4821,213 @@ button.year-day {
     justify-content: space-between;
   }
 }
+
+/* Weekly Coup d’œil */
+.parent-glance {
+  padding-bottom: 16px;
+}
+
+.glance-lede {
+  margin: 0 0 10px;
+}
+
+.glance-section-label {
+  margin: 12px 0 6px;
+}
+
+.glance-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.glance-chip {
+  display: grid;
+  gap: 4px;
+  min-height: 72px;
+  padding: 10px 9px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.glance-chip.is-today {
+  border-color: color-mix(in srgb, var(--accent, #2f6fed) 45%, var(--line));
+  background: color-mix(in srgb, var(--accent, #2f6fed) 8%, var(--paper));
+}
+
+.glance-chip strong {
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+.glance-order-foot {
+  margin-top: 12px;
+}
+
+.glance-events {
+  display: grid;
+  gap: 8px;
+}
+
+.glance-event-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  text-decoration: none;
+  color: inherit;
+}
+
+.glance-event-row span {
+  display: grid;
+  gap: 2px;
+}
+
+.glance-log-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.glance-log-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.glance-notes {
+  display: grid;
+  gap: 8px;
+}
+
+.glance-note {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.glance-note p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.glance-logistics {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--paper) 70%, transparent);
+}
+
+.glance-log-row {
+  display: grid;
+  gap: 2px;
+}
+
+.glance-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.glance-fields {
+  gap: 12px;
+}
+
+.glance-check-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: center;
+}
+
+.glance-check-row label {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+}
+
+.glance-editor-block {
+  margin: 0 0 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.glance-editor-block summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.glance-editor-block summary::-webkit-details-marker {
+  display: none;
+}
+
+.glance-issue-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.glance-issue-list li {
+  margin: 4px 0;
+}
+
+.glance-email-preview ul {
+  margin: 6px 0 12px;
+  padding-left: 18px;
+}
+
+.glance-email-preview li {
+  margin: 4px 0;
+  line-height: 1.35;
+}
+
+.glance-check-ok {
+  margin-bottom: 16px;
+}
+
+.glance-check-block {
+  margin-bottom: 16px;
+}
+
+.glance-panels {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 900px) {
+  .glance-strip,
+  .glance-theme-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .glance-strip,
+  .glance-theme-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .glance-event-row {
+    flex-direction: column;
+  }
+}
