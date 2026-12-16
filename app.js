@@ -1927,6 +1927,7 @@ function mondayIso(iso) {
 
 function lunchDays() {
   const days = [];
+  const seen = new Set();
   const start = parseIso(LUNCH_TODAY);
   const end = parseIso(LUNCH_LAST);
   for (let dt = new Date(start); dt <= end; dt.setDate(dt.getDate() + 1)) {
@@ -1936,7 +1937,23 @@ function lunchDays() {
     const mark = SCHOOL_YEAR_MARKS[iso];
     if (mark === "closed" || mark === "students") continue;
     days.push(lunchDateMeta(iso));
+    seen.add(iso);
   }
+  // Published Coup d’œil cafeteria weeks (e.g. Dec demo) join the cafeteria strip.
+  (state.weeklyGlances || [])
+    .filter((g) => g.status === "published")
+    .forEach((g) => {
+      (g.cafeteriaDays || []).forEach((day) => {
+        if (!day?.date || seen.has(day.date)) return;
+        const mark = SCHOOL_YEAR_MARKS[day.date];
+        if (mark === "closed" || mark === "students") return;
+        const dt = parseIso(day.date);
+        if (dt.getDay() === 0 || dt.getDay() === 6) return;
+        days.push(lunchDateMeta(day.date));
+        seen.add(day.date);
+      });
+    });
+  days.sort((a, b) => a.iso.localeCompare(b.iso));
   return days;
 }
 
@@ -2851,6 +2868,53 @@ function fanOutGlanceEvents(pkg) {
   });
 }
 
+function fanOutGlanceNotes(pkg) {
+  (pkg.notes || []).forEach((note) => {
+    const title = (note.title || "").trim();
+    const body = (note.body || "").trim();
+    if (!title && !body) return;
+    if (GLANCE_PLACEHOLDER_RE.test(title) || GLANCE_PLACEHOLDER_RE.test(body)) return;
+    const id = `sh-glance-${pkg.weekStart}-${note.id}`;
+    const existing = (state.sendHomeItems || []).find((item) => item.id === id);
+    const item = {
+      id,
+      method: "manual",
+      title: title || "Note",
+      body,
+      dateStart: pkg.weekStart,
+      dateEnd: pkg.weekEnd,
+      attachmentName: "",
+      audience: "parents",
+      staffOnly: false,
+      source: "admin",
+      from: "Front office",
+      createdAt: existing?.createdAt || "Just now",
+      flyerId: null,
+      glanceWeek: pkg.weekStart,
+    };
+    if (existing) Object.assign(existing, item);
+    else state.sendHomeItems.unshift(item);
+    const commId = `c-glance-${pkg.weekStart}-${note.id}`;
+    const existingComm = state.comms.find((c) => c.id === commId);
+    const comm = {
+      id: commId,
+      source: "admin",
+      for: "all",
+      from: "Front office",
+      title: item.title,
+      body: item.body,
+      time: existingComm?.time || "Just now",
+      unread: existingComm ? existingComm.unread : true,
+      lang: "fr",
+      replies: existingComm?.replies || [],
+      glanceWeek: pkg.weekStart,
+    };
+    if (existingComm) Object.assign(existingComm, comm);
+    else state.comms.unshift(comm);
+  });
+  persistSendHomeItems();
+}
+
 function publishGlance(pkg, overrideReason) {
   const issues = glancePublishIssues(pkg);
   const blocking = issues.filter((i) => i.level === "block");
@@ -2862,14 +2926,30 @@ function publishGlance(pkg, overrideReason) {
   pkg.publishOverrideReason = (overrideReason || "").trim();
   fanOutGlanceCafeteria(pkg);
   fanOutGlanceEvents(pkg);
+  fanOutGlanceNotes(pkg);
   persistGlances();
+  const themes = (pkg.themeDays || [])
+    .filter((d) => (d.label || "").trim())
+    .map((d) => `${lunchDateMeta(d.date).dow}: ${d.label}`)
+    .join(" · ");
+  if (themes) {
+    pushAlert({
+      for: "all",
+      kind: "reminder",
+      section: "schedule",
+      ref: `glance-themes-${pkg.weekStart}`,
+      title: "Theme days",
+      body: themes,
+      href: state.edition === "mvp" ? "#/schedule" : "#/calendar",
+    });
+  }
   pushAlert({
     for: "all",
-    section: "inbox",
+    section: "events",
     ref: `glance-${pkg.weekStart}`,
     title: "Coup d’œil published",
-    body: `Week of ${formatGlanceRange(pkg.weekStart, pkg.weekEnd)} is on Today.`,
-    href: "#/this-week",
+    body: `Week of ${formatGlanceRange(pkg.weekStart, pkg.weekEnd)} — check Events, Cafeteria, and Inbox.`,
+    href: "#/events",
   });
   return { ok: true, issues };
 }
@@ -4763,6 +4843,11 @@ function remember(en, lang, translated) {
   ["Published. Families see Coup d’œil on Today; cafeteria and events were updated.", "Publié. Les familles voient le Coup d’œil sur Aujourd’hui; cafétéria et événements mis à jour.", "已发布。家庭可在今日看到速览；食堂与活动已更新。", "ਪ੍ਰਕਾਸ਼ਿਤ। ਪਰਿਵਾਰ ਅੱਜ ਤੇ ਝਾਤ ਵੇਖਣਗੇ; ਕੈਫੇਟੇਰੀਆ ਤੇ ਘਟਨਾਵਾਂ ਅੱਪਡੇਟ।", "Publicado. Las familias ven el vistazo en Hoy; cafetería y eventos actualizados."],
   ["Compose", "Composer", "编辑", "ਲਿਖੋ", "Redactar"],
   ["Parent preview", "Aperçu parent", "家长预览", "ਮਾਪੇ ਪੂਰਵਝਲਕ", "Vista previa para padres"],
+  ["Where it lands", "Où ça aboutit", "落地位置", "ਕਿੱਥੇ ਲੱਗਦਾ ਹੈ", "Dónde aterriza"],
+  ["No new parent module — publish fans into surfaces families already use.", "Pas de nouveau module parent — la publication alimente les surfaces déjà utilisées.", "无新家长模块——发布写入现有界面。", "ਕੋਈ ਨਵਾਂ ਮਾਪੇ ਮੋਡੀਊਲ ਨਹੀਂ — ਪ੍ਰਕਾਸ਼ਨ ਮੌਜੂਦਾ ਸਤਹਾਂ ਵਿਚ ਜਾਂਦਾ ਹੈ।", "Sin módulo nuevo para padres — la publicación alimenta superficies existentes."],
+  ["Published. Fan-out updated Cafeteria, Events, Inbox, and Today reminders.", "Publié. Diffusion vers Cafétéria, Événements, Boîte de réception et rappels Aujourd’hui.", "已发布。已同步到食堂、活动、收件箱和今日提醒。", "ਪ੍ਰਕਾਸ਼ਿਤ। ਕੈਫੇਟੇਰੀਆ, ਘਟਨਾਵਾਂ, ਇਨਬਾਕਸ ਤੇ ਅੱਜ ਯਾਦ-ਦਿਹਾਨੀਆਂ ਅੱਪਡੇਟ।", "Publicado. Difusión a Cafetería, Eventos, Bandeja y recordatorios de Hoy."],
+  ["Published with emergency override. Fan-out updated existing parent surfaces.", "Publié avec dérogation d’urgence. Surfaces parentales existantes mises à jour.", "已用紧急覆盖发布。已更新现有家长界面。", "ਐਮਰਜੈਂਸੀ ਓਵਰਰਾਈਡ ਨਾਲ ਪ੍ਰਕਾਸ਼ਿਤ। ਮੌਜੂਦਾ ਮਾਪੇ ਸਤਹਾਂ ਅੱਪਡੇਟ।", "Publicado con anulación de emergencia. Superficies de padres actualizadas."],
+  ["Open Cafeteria, Events, or Today — Coup d’œil lands there.", "Ouvrez Cafétéria, Événements ou Aujourd’hui — le Coup d’œil y aboutit.", "打开食堂、活动或今日——速览落在那里。", "ਕੈਫੇਟੇਰੀਆ, ਘਟਨਾਵਾਂ ਜਾਂ ਅੱਜ ਖੋਲ੍ਹੋ — ਝਾਤ ਉੱਥੇ ਲੱਗਦੀ ਹੈ।", "Abra Cafetería, Eventos o Hoy — el vistazo aterriza ahí."],
   ["Email preview", "Aperçu courriel", "邮件预览", "ਈਮੇਲ ਪੂਰਵਝਲਕ", "Vista previa del correo"],
   ["Email digest preview", "Aperçu du digest courriel", "邮件摘要预览", "ਈਮੇਲ ਡਾਈਜੈਸਟ ਝਲਕ", "Vista previa del resumen"],
   ["School week", "Semaine scolaire", "教学周", "ਸਕੂਲ ਹਫ਼ਤਾ", "Semana escolar"],
@@ -5467,10 +5552,12 @@ function parentFocusWeek() {
       <div class="parent-week-grid" role="list">
         ${days
           .map((day) => {
+            const theme = glanceThemeForIso(day.iso);
             const bits = [
+              ...(theme ? [theme] : []),
               ...day.schedule.slice(0, 2).map((item) => `${item.time} ${tx(item.title)}`),
               ...day.events.slice(0, 1).map((item) => tx(item.title)),
-            ];
+            ].slice(0, 3);
             return `
           <a class="parent-day ${day.isToday ? "is-today" : ""}" href="${calHref}" role="listitem" ${day.isToday ? 'aria-current="date"' : ""}>
             <span class="kicker">${tx(day.dow)}${day.isToday ? ` · ${tx("Today")}` : ""}</span>
@@ -5592,7 +5679,6 @@ function parentFocusHome() {
           ${parentFocusComingUp()}
         </div>
       </div>
-      ${parentGlanceModule()}
       ${parentFocusLunch()}
     </div>
   `;
@@ -9647,89 +9733,10 @@ function glanceBtn(extraClass = "ghost") {
   return `<a class="btn ${extraClass}" href="#/glance">${icon("glance", 16)}${tx("Coup d’œil")}</a>`;
 }
 
-function parentGlanceModule() {
+function glanceThemeForIso(iso) {
   const pkg = latestPublishedGlance();
   if (!pkg) return "";
-  const range = formatGlanceRange(pkg.weekStart, pkg.weekEnd);
-  const todayIso = parentDashTodayIso();
-  const themeToday = (pkg.themeDays || []).find((d) => d.date === todayIso);
-  const themes = (pkg.themeDays || [])
-    .map((d) => {
-      const meta = lunchDateMeta(d.date);
-      const on = d.date === todayIso;
-      return `<div class="glance-chip ${on ? "is-today" : ""}"><span class="kicker">${tx(meta.dow)}</span><strong>${d.label || "—"}</strong></div>`;
-    })
-    .join("");
-  const cafe = (pkg.cafeteriaDays || [])
-    .map((d) => {
-      const meta = lunchDateMeta(d.date);
-      return `<div class="glance-chip"><span class="kicker">${tx(meta.dow)}</span><strong>${d.special || d.main || "—"}</strong></div>`;
-    })
-    .join("");
-  const events = (pkg.events || [])
-    .filter((e) => e.pinToGlance !== false)
-    .slice(0, 3)
-    .map((ev) => {
-      const href = ev.eventId ? `#/events/${ev.eventId}` : "#/this-week";
-      const chips = glanceLogisticsChips(ev)
-        .slice(0, 3)
-        .map((c) => `<span class="glance-log-chip">${tx(c.label)}</span>`)
-        .join("");
-      return `<a class="glance-event-row" href="${href}"><span><strong>${ev.title}</strong><span class="kicker">${glanceEventWhenLabel(ev)}${ev.place ? ` · ${ev.place}` : ""}</span></span><span class="glance-log-chips">${chips}</span></a>`;
-    })
-    .join("");
-  const notes = (pkg.notes || [])
-    .filter((n) => n.pinToGlance !== false)
-    .slice(0, 2)
-    .map((n) => `<div class="glance-note"><strong>${n.title}</strong><p>${n.body}</p></div>`)
-    .join("");
-  return `
-    <section class="card panel parent-glance" id="coup-doeil">
-      <div class="widget-head">
-        <h2>${tx("Coup d’œil")} · ${tx("This week")}</h2>
-        <a href="#/this-week">${tx("See all")}</a>
-      </div>
-      <p class="lede glance-lede">${txf("Week of {range}", { range })}${
-        themeToday?.label ? ` · <strong>${tx("Today")}: ${themeToday.label}</strong>` : ""
-      }</p>
-      <p class="kicker glance-section-label">${tx("Theme days")}</p>
-      <div class="glance-strip">${themes}</div>
-      <p class="kicker glance-section-label">${tx("Cafeteria")}</p>
-      <div class="glance-strip">${cafe}</div>
-      <div class="parent-lunch-foot glance-order-foot">
-        <a class="btn" href="#/lunch">${tx("Order lunch")}</a>
-        <a class="btn ghost" href="#/this-week">${tx("Full Coup d’œil")}</a>
-      </div>
-      ${events ? `<p class="kicker glance-section-label">${tx("This week’s events")}</p><div class="glance-events">${events}</div>` : ""}
-      ${notes ? `<p class="kicker glance-section-label">${tx("Notes")}</p><div class="glance-notes">${notes}</div>` : ""}
-    </section>`;
-}
-
-function parentThisWeekView() {
-  const pkg = latestPublishedGlance();
-  paintChrome("home");
-  setCrumbs([boardCrumb(), { label: "Coup d’œil", href: "#/this-week" }]);
-  if (!pkg) {
-    view.innerHTML = `
-      ${notice()}
-      <div class="hero"><div><h1>${tx("Coup d’œil")}</h1><p class="lede">${tx("No published week yet.")}</p></div></div>`;
-    return;
-  }
-  const range = formatGlanceRange(pkg.weekStart, pkg.weekEnd);
-  const moduleHtml = parentGlanceModule()
-    .replace('id="coup-doeil"', 'id="coup-doeil-full"')
-    .replace(`href="#/this-week">${tx("See all")}`, `href="#/lunch">${tx("Cafeteria")}`);
-  view.innerHTML = `
-    ${notice()}
-    <div class="hero">
-      <div>
-        <h1>${tx("Coup d’œil")}</h1>
-        <p class="lede">${txf("Week of {range} · Abbey-Landry", { range })}</p>
-      </div>
-      <a class="btn ghost" href="#/">${tx("Back to Today")}</a>
-    </div>
-    ${moduleHtml}
-  `;
+  return (pkg.themeDays || []).find((d) => d.date === iso)?.label || "";
 }
 
 function glanceStatusPill(pkg) {
@@ -9868,6 +9875,7 @@ function glanceEmailPreviewHtml(pkg) {
       <ul>${(pkg.themeDays || []).map((d) => `<li><strong>${tx(lunchDateMeta(d.date).dow)}</strong> — ${d.label || "—"}</li>`).join("")}</ul>
       <p class="kicker">${tx("Cafeteria")}</p>
       <ul>${(pkg.cafeteriaDays || []).map((d) => `<li><strong>${tx(lunchDateMeta(d.date).dow)}</strong> — ${d.special || d.main || "—"}</li>`).join("")}</ul>
+      <p class="kicker"><a href="#/lunch">${tx("Commandez votre repas ici")}</a></p>
       <p class="kicker">${tx("This week’s events")}</p>
       <ul>${(pkg.events || [])
         .map((ev) => {
@@ -9880,25 +9888,25 @@ function glanceEmailPreviewHtml(pkg) {
         .join("") || `<li class="kicker">${tx("No events")}</li>`}</ul>
       <p class="kicker">${tx("Notes")}</p>
       <ul>${(pkg.notes || []).map((n) => `<li><strong>${n.title}</strong> — ${n.body}</li>`).join("") || `<li class="kicker">${tx("No notes")}</li>`}</ul>
-      <p class="lede" style="margin-top:14px"><a href="#/this-week">${tx("See the full week in Harbor")}</a></p>
+      <p class="lede" style="margin-top:14px">${tx("Open in Harbor")}: <a href="#/lunch">${tx("Cafeteria")}</a> · <a href="#/events">${tx("Events")}</a> · <a href="#/">${tx("Today")}</a></p>
       <p class="kicker">${tx("No email is sent in this prototype — preview only.")}</p>
     </article>`;
 }
 
 function glanceParentPreviewHtml(pkg) {
   const range = formatGlanceRange(pkg.weekStart, pkg.weekEnd);
+  const themes = (pkg.themeDays || []).filter((d) => (d.label || "").trim());
+  const cafe = (pkg.cafeteriaDays || []).filter((d) => (d.main || d.special || "").trim());
+  const events = pkg.events || [];
+  const notes = (pkg.notes || []).filter((n) => (n.title || n.body || "").trim());
   return `
     <article class="card panel">
-      <div class="widget-head"><h2>${tx("Parent glance preview")}</h2><span class="kicker">${txf("Week of {range}", { range })}</span></div>
-      <div class="glance-strip">${(pkg.themeDays || [])
-        .map((d) => `<div class="glance-chip"><span class="kicker">${tx(lunchDateMeta(d.date).dow)}</span><strong>${d.label || "—"}</strong></div>`)
-        .join("")}</div>
-      <div class="glance-strip" style="margin-top:8px">${(pkg.cafeteriaDays || [])
-        .map((d) => `<div class="glance-chip"><span class="kicker">${tx(lunchDateMeta(d.date).dow)}</span><strong>${d.special || d.main || "—"}</strong></div>`)
-        .join("")}</div>
-      <div class="glance-events" style="margin-top:12px">${(pkg.events || [])
-        .map((ev) => `<div class="glance-event-row"><span><strong>${ev.title}</strong><span class="kicker">${glanceEventWhenLabel(ev)} · ${ev.place || ""}</span></span></div>`)
-        .join("")}</div>
+      <div class="widget-head"><h2>${tx("Where it lands")}</h2><span class="kicker">${txf("Week of {range}", { range })}</span></div>
+      <p class="lede">${tx("No new parent module — publish fans into surfaces families already use.")}</p>
+      <div class="list-row"><div class="title-block"><strong>${tx("Theme days")}</strong><span class="kicker">${themes.length ? themes.map((d) => `${tx(lunchDateMeta(d.date).dow)} ${d.label}`).join(" · ") : "—"}</span></div><a class="btn ghost" href="#/">${tx("Today")}</a></div>
+      <div class="list-row"><div class="title-block"><strong>${tx("Cafeteria")}</strong><span class="kicker">${cafe.length ? cafe.map((d) => d.special || d.main).join(" · ") : "—"}</span></div><a class="btn ghost" href="#/lunch">${tx("Cafeteria")}</a></div>
+      <div class="list-row"><div class="title-block"><strong>${tx("Events")}</strong><span class="kicker">${events.length ? events.map((e) => e.title).join(" · ") : "—"}</span></div><a class="btn ghost" href="#/events">${tx("Events")}</a></div>
+      <div class="list-row"><div class="title-block"><strong>${tx("Notes")}</strong><span class="kicker">${notes.length ? notes.map((n) => n.title || "Note").join(" · ") : "—"}</span></div><a class="btn ghost" href="#/inbox">${tx("Inbox")}</a></div>
     </article>`;
 }
 
@@ -9931,7 +9939,7 @@ function adminGlanceView(panel) {
     </div>
     <div class="event-filters glance-panels" role="tablist" aria-label="${tx("Composer Coup d’œil")}">
       <button type="button" data-glance-panel="compose" class="${activePanel === "compose" ? "is-on" : ""}">${tx("Compose")}</button>
-      <button type="button" data-glance-panel="preview" class="${activePanel === "preview" ? "is-on" : ""}">${tx("Parent preview")}</button>
+      <button type="button" data-glance-panel="preview" class="${activePanel === "preview" ? "is-on" : ""}">${tx("Where it lands")}</button>
       <button type="button" data-glance-panel="email" class="${activePanel === "email" ? "is-on" : ""}">${tx("Email preview")}</button>
     </div>
     <section class="card panel" style="padding-bottom:18px;margin-bottom:16px">
@@ -10132,8 +10140,8 @@ function adminGlanceView(panel) {
     }
     state.glanceOverride = "";
     state.notice = result.issues.length
-      ? tx("Published with emergency override. Families see it on Today.")
-      : tx("Published. Families see Coup d’œil on Today; cafeteria and events were updated.");
+      ? tx("Published with emergency override. Fan-out updated existing parent surfaces.")
+      : tx("Published. Fan-out updated Cafeteria, Events, Inbox, and Today reminders.");
     adminGlanceView("compose");
   });
 }
@@ -12271,7 +12279,16 @@ function render() {
     }
     return adminGlanceView("compose");
   }
-  if (parts[0] === "this-week") return parentThisWeekView();
+  if (parts[0] === "this-week") {
+    // Legacy deep link: admin preview only — no parent glance page.
+    if (state.role === "admin") {
+      state.glancePanel = "preview";
+      location.hash = "#/glance/preview";
+      return adminGlanceView("preview");
+    }
+    state.notice = tx("Open Cafeteria, Events, or Today — Coup d’œil lands there.");
+    return sendParentHome();
+  }
 
   if (state.edition === "mvp") {
     if (parts[0] === "inbox") return mvpInbox(parts[1]);
@@ -12405,5 +12422,6 @@ applySchoolTheme();
   .forEach((g) => {
     fanOutGlanceCafeteria(g);
     fanOutGlanceEvents(g);
+    fanOutGlanceNotes(g);
   });
 render();
